@@ -88,17 +88,43 @@ What `type` sent (keys, spaces among them, how long it took — never the text) 
 debug level: `log stream --level debug --predicate 'subsystem == "io.github.mh-mobile.roamrun"
 AND category == "input"'`. Text that arrives short with a line here was dropped by the device.
 
+## Branches
+
+`main` holds what is released; `dev` is where the next version is made. Both take changes by pull
+request only, whoever pushes (rulesets on GitHub: no direct push, no force push, no deletion).
+
+| Pull request | Merged with |
+|---|---|
+| a feature or a fix → `dev` (`gh pr create --base dev`: the default branch is `main`) | `gh pr merge --squash` |
+| `release/<version>` → `main` | `gh pr merge --merge` |
+| a fix that can't wait, or a document about what is already released → `main` | `gh pr merge --merge` |
+| `main` → `dev` | `gh pr merge --merge` |
+
+- `release/<version>` is cut from `dev`. Only the version and fixes found while checking it go there,
+  by pull request, squashed; `dev` takes the next version's changes meanwhile. A feature not ready to ship doesn't go
+  into `dev`: reverted on the release branch, it leaves `dev` too when `main` comes back, until that revert is reverted there.
+- Whatever goes into `main` goes into `dev` right after. Squashed, it conflicts at a later release
+  (`dev` doesn't hold `main`'s commits). When it conflicts, resolve it on a branch from `dev` that merges `main` in, not on `main`.
+  GitHub's ruleset can't tell this pull request from a feature's, so the method is yours to choose.
+- If `main` gets a change while a release branch is open, merge `main` into it before its pull request goes in,
+  and check again what that touches: else what is released isn't what was checked.
+- No required status checks: CI doesn't run for documents alone, and their pull requests would wait forever.
+- `main`'s weekly run is CI's only one without a push. An advisory it finds fails pull requests into `dev` too:
+  look into it on `main`, then bring `main` into `dev`.
+
 ## Releasing
 
 0. Run docs/release-checklist.md on real devices.
 1. Bump `CFBundleShortVersionString` (shown by `roamrun --version`) and
-   `CFBundleVersion` (+1 each release) in `Info.plist`, on a `release/<version>` branch; open a
-   pull request, wait for CI, merge. `main` takes changes by pull request only (a ruleset on
-   GitHub: no direct push, no force push), whoever pushes. The release is the commit that merge
-   makes on `main` — not the branch's own tip, which a squash leaves behind: wait for CI on it too.
+   `CFBundleVersion` (+1 each release) in `Info.plist`, on a `release/<version>` branch cut from `dev`,
+   once `git fetch && git merge-base --is-ancestor origin/main origin/dev` succeeds (else bring `main`
+   into `dev` first); open a pull request into `main`, wait for CI, check that no other pull request
+   is still open into the release branch (GitHub deletes it when merged, and points them at `main`), and
+   merge with a merge commit. The release is that commit on `main`, not the branch's own tip: wait
+   for CI on it too. Then bring `main` into `dev`.
 2. In a fresh clone of that commit on `main` (a working copy can hold uncommitted changes), first
    `make roamrunctl-archives` → `roamrunctl-dist/`: roamrunctl's archives as CI built them from
-   that same commit (it stops if no CI run of a push has passed for it), and their checksums.
+   that same commit (it stops if no CI run of a push to `main` has passed for it), and their checksums.
    Then the dmg: `make release-dmg` → `RoamRun-<version>.dmg`, Developer ID
    signed, notarized and stapled — it fails otherwise (it checks `stapler validate`
    and `spctl`). It needs the Developer ID Application identity in the keychain,
@@ -130,7 +156,7 @@ AND category == "input"'`. Text that arrives short with a line here was dropped 
    - `mh-mobile/bitrise-step-roamrun`: `roamrunctl_version`'s default in `step.yml` and its fallback
      in `step.sh`, its README's table and its `git::…@<tag>` examples; its CI; a tag `1.<n>.0` and a
      Release. It has no moving tag: users name the tag.
-   - Then RoamRun's own docs, in one pull request to `main`: `docs/bitrise.md` and `.ja.md` name the
+   - Then RoamRun's own docs, in one pull request to `main` (and `main` into `dev` after it): `docs/bitrise.md` and `.ja.md` name the
      Step's new tag, and `docs/ci.md` and `.ja.md` the action's new default roamrunctl.
 
 ## Rules
