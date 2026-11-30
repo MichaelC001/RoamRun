@@ -20,7 +20,7 @@ SIGN_ID ?= -
 NOTARY_PROFILE ?=
 SIGN_FLAGS = --force --options runtime $(if $(filter -,$(SIGN_ID))$(findstring Apple Development,$(SIGN_ID)),,--timestamp)
 
-.PHONY: all build app run dmg release-dmg icon install-cli test clean device-lib device-probe licenses audit roamrunctl-archives lint-ja page-check format
+.PHONY: all build app run dmg release-dmg icon install-cli test clean device-lib device-probe licenses audit release-ready roamrunctl-archives lint-ja page-check format
 
 all: app
 
@@ -167,6 +167,21 @@ release-dmg:
 	spctl -a -vv -t exec $(BUNDLE) 2>&1 | grep -q "source=Notarized Developer ID"
 	mv $(PENDING_DMG) $(DMG)
 	@echo "Release $(DMG) is signed, notarized and stapled, built from $$(git rev-parse HEAD) (gh release create --target)"
+
+# Whether this release branch can go into main (AGENTS.md): pushed as it is here, main in it, a build
+# number main doesn't have, and no pull request left open into it (GitHub would point those at main).
+BUILD_OF = git show $(1):Info.plist | plutil -extract CFBundleVersion raw -
+release-ready:
+	@git fetch -q origin main release/$(VERSION) || { echo "no release/$(VERSION) on GitHub (the version in Info.plist here)"; exit 1; }
+	@[ "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/release/$(VERSION))" ] && [ -z "$$(git status --porcelain -uno)" ] \
+		|| { echo "what is checked out isn't release/$(VERSION) as it is on GitHub"; exit 1; }
+	@git merge-base --is-ancestor origin/main HEAD \
+		|| { echo "main has changed since: merge it into release/$(VERSION), and check again what it touches"; exit 1; }
+	@here=$$($(call BUILD_OF,HEAD)) && main=$$($(call BUILD_OF,origin/main)) && [ "$$here" -gt "$$main" ] \
+		|| { echo "CFBundleVersion $$here must be above main's, $$main"; exit 1; }
+	@open=$$(gh pr list --base release/$(VERSION) --json number --jq '.[].number') && [ -z "$$open" ] \
+		|| { echo "pull requests open into release/$(VERSION), or gh didn't answer:" $$open; exit 1; }
+	@echo "release/$(VERSION) can go into main (with a merge commit, once CI has passed)"
 
 # roamrunctl's archives for a release: the ones CI built from this very commit (Linux, Windows,
 # macOS), and their checksums. Only a push to main's run: a pull request's builds its merge with the base,

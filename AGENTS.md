@@ -12,7 +12,7 @@ see `skills/roamrun/SKILL.md` — installed with `roamrun init` or
   It builds device control's Rust library first (`Rust/RoamRunDevice`), with the
   Rust its `rust-toolchain.toml` names (rustup fetches it); `CARGO=` picks another.
   After changing `Cargo.lock`: `make licenses`, and commit the file it writes; and `make audit`
-  (CI runs it too, and every Monday): an advisory against a crate it pins is either a reason
+  (CI runs it too, and every Monday on `main`): an advisory against a crate it pins is either a reason
   to change the crate or, looked into, a line in `scripts/audit-crates.py` saying why not.
 - `make format` runs SwiftFormat over the Swift sources: line breaks, indentation and spaces (the
   Makefile pins its version, `.swiftformat` lists its rules). Run it before a commit; CI doesn't check it.
@@ -90,45 +90,47 @@ AND category == "input"'`. Text that arrives short with a line here was dropped 
 
 ## Branches
 
-`main` holds what is released; `dev` is where the next version is made. Both take changes by pull
-request only, whoever pushes (rulesets on GitHub: no direct push, no force push, no deletion).
+`main` holds what is released, `dev` the next version. Code reaches `main` by a release only. Both
+take changes by pull request only, whoever pushes (rulesets on GitHub: no direct push, no force push, no deletion).
 
-| Pull request | Merged with |
-|---|---|
-| a feature or a fix → `dev` (`gh pr create --base dev`: the default branch is `main`) | `gh pr merge --squash` |
-| a fix found while checking a release → `release/<version>` | `gh pr merge --squash` |
-| `release/<version>` → `main` | `gh pr merge --merge` |
-| a fix that can't wait, or a document about what is already released → `main` | `gh pr merge --merge` |
-| `main` → `dev`, `main` → `release/<version>` | `gh pr merge --merge` |
+| What | Cut from | Pull request into | `gh pr merge <number>` |
+|---|---|---|---|
+| a feature, a fix, their documents | `dev` | `dev` | `--squash` |
+| a release, `release/<version>` | `dev` | `main` | `--merge` |
+| a patch release, without what `dev` holds | `main` | `main` | `--merge` |
+| a fix an open release needs | that release | that release | `--squash` |
+| a document about what is released, or what can't wait and ships nothing (an advisory looked into) | `main` | `main` | `--merge` |
+| `main` coming back | | `dev`, and any open release | `--merge` |
 
-- `release/<version>` is cut from `dev`; `dev` takes the next version's changes meanwhile. A release that can't
-  wait for what is on `dev` (a fix of the released version) is cut from `main`: cut from `dev`, it would ship that too.
-- A feature not ready to ship doesn't go into `dev`. Reverted on the release branch, it leaves `dev` too when
-  `main` comes back, until that revert is reverted there.
-- Whatever goes into `main` goes into `dev` right after, with a merge commit: squashed, `dev` doesn't hold `main`'s
-  commits, and a later release can conflict. The rulesets can't require it (`dev` takes features' squashes).
-  When it conflicts, resolve it on a branch from `dev` that merges `main` in, not on `main`, and merge that with a merge commit.
-- If `main` changes while a release branch is open, `main` goes into that too, and what it touches is checked
-  again: else what is released isn't what was checked.
-- `release/*` has no ruleset, and CI runs there only for a pull request: its own into `main`, opened early as a draft, or one into it.
-- "Closes #…" in a pull request into `dev` closes nothing: GitHub heeds it for the default branch only, and a
-  squash doesn't take the description. Close the issue by hand once the release is out.
-- No required status checks: CI doesn't run for documents alone, and their pull requests would wait forever.
-- CI runs weekly on `main` alone. An advisory it finds fails pull requests into `dev` too:
-  look into it on `main`, then bring `main` into `dev`.
+- The default branch is `main`: say `gh pr create --base …`. A pull request from outside that comes to `main` gets its base changed to `dev`.
+  Merge once CI has passed: no check is required (CI skips documents alone, whose pull requests would wait forever).
+- Whatever goes into `main` comes back right after (`gh pr create --base dev --head main`), always with a merge commit.
+  Squashed, the branch doesn't hold `main`'s commits, and a later release can conflict. No ruleset requires it: `dev`'s takes
+  features' squashes, and `release/*` has none.
+- If it conflicts: a branch cut from the one it goes into, `main` merged there, and that merged with a merge commit.
+  After a patch release an open release always conflicts in `Info.plist`: keep its version, and set its `CFBundleVersion`
+  one above `main`'s (both may hold the same number, and git says nothing of that).
+- A feature not ready to ship doesn't go into `dev`. Reverting it on the release branch reverts it on `dev` too once `main`
+  comes back: there, revert the revert. If `dev` has built on it meanwhile, look closely: that merge may conflict, or go through and break it.
+- No "Closes #…": in a description it does nothing (GitHub heeds it for the default branch only), and in a commit message it
+  closes the issue when the release goes into `main`, before it is out. Close it by hand once it is.
+- A build of `dev` says the last release's version: go by the commit. The weekly CI run is of `main` alone; an advisory it finds
+  fails pull requests into `dev` too, until it is looked into on `main` and `main` has come back.
+
+Played in throwaway repositories with git alone (2026-11-30). No release has been made this way yet.
 
 ## Releasing
 
-0. `git fetch && git merge-base --is-ancestor origin/main origin/dev` (it fails if `main` hasn't come back into
-   `dev`: do that first). Cut `release/<version>` from `origin/dev` (or from `origin/main`: see Branches). Bump
-   `CFBundleShortVersionString` (shown by `roamrun --version`) and `CFBundleVersion` (+1 each release) in `Info.plist` there, and open its
-   pull request into `main`. Run docs/release-checklist.md on real devices with a build of that branch.
-1. Once it is checked and CI has passed: `git fetch && git merge-base --is-ancestor origin/main origin/release/<version>`
-   (it fails if `main` changed since: see Branches), and no other pull request is open into the release branch
-   (`gh pr list --base release/<version>`: GitHub deletes the branch when merged, and points them at `main`). Merge with a
-   merge commit. The release is that commit on `main`, with the tree that was checked (`git diff <the branch's last commit> <it>`
-   prints nothing): wait for CI on it too. Then bring `main` into `dev`.
-   A fault found after this, before the tag, is a fix that can't wait: into `main`, and the release is then that commit.
+0. `git fetch && git merge-base --is-ancestor origin/main origin/dev && echo ok` (no "ok": `main` hasn't come back into `dev`; do that first).
+   `git switch --no-track -c release/<version> origin/dev`, or `origin/main` for a patch release (see Branches). Bump
+   `CFBundleShortVersionString` (shown by `roamrun --version`) and `CFBundleVersion` (one above `main`'s) in `Info.plist` there, push
+   it, and open its pull request into `main` as a draft: CI runs on it. Run docs/release-checklist.md on real devices with a build of
+   it, all but what the checklist says comes after. What changes on the branch later is checked again.
+1. `make release-ready`, on the branch: it says what is missing, `main` not being in it among others. Then merge it with a
+   merge commit. The release is that commit on `main`: wait for CI on it too, and see that its tree is the one checked (`git fetch &&
+   git diff <it>^2 <it>` prints nothing). Then `main` comes back into `dev`.
+   A fault found from here until the tag: cut `release/<version>` again, from `main`, with the fix and
+   `CFBundleVersion` one higher, and start from its pull request in 0.
 2. In a fresh clone of that commit on `main` (a working copy can hold uncommitted changes), first
    `make roamrunctl-archives` → `roamrunctl-dist/`: roamrunctl's archives as CI built them from
    that same commit (it stops if no CI run of a push to `main` has passed for it), and their checksums.
@@ -148,6 +150,7 @@ request only, whoever pushes (rulesets on GitHub: no direct push, no force push,
    holds the cask): the tag in `url`, the `sha256` of that tarball (`curl -L <url> | shasum -a 256`), `brew audit --formula`, and built
    once before the push — edited in the tap as Homebrew has it checked out (`cd "$(brew --repository mh-mobile/tap)"`),
    which is what this builds: `brew install --build-from-source mh-mobile/tap/roamrunctl && brew test roamrunctl`.
+   Then what docs/release-checklist.md says comes after.
 5. roamrunctl's install commands (its README) take the newest release's archives by name: once
    it is out, run each on its system — Linux, Windows, macOS (on Apple silicon and, if one is at
    hand, Intel), `brew install`, and
