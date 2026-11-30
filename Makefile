@@ -20,7 +20,7 @@ SIGN_ID ?= -
 NOTARY_PROFILE ?=
 SIGN_FLAGS = --force --options runtime $(if $(filter -,$(SIGN_ID))$(findstring Apple Development,$(SIGN_ID)),,--timestamp)
 
-.PHONY: all build app run dmg release-dmg icon install-cli test clean device-lib device-probe licenses audit roamrunctl-archives lint-ja page-check format
+.PHONY: all build app run dmg release-dmg release-lib icon install-cli test clean device-lib device-probe licenses audit roamrunctl-archives lint-ja page-check format
 
 all: app
 
@@ -151,6 +151,16 @@ RELEASE_SIGN_ID ?= Developer ID Application
 RELEASE_NOTARY_PROFILE ?= roamrun-notary
 # Built under a -pending name; the release name appears only once every check passed.
 PENDING_DMG = $(APP_NAME)-$(VERSION)-pending.dmg
+# The Rust that rust-toolchain.toml names, as in CI. Asked of rustup: another cargo first in PATH
+# (Homebrew's) doesn't read that file. What was built says which Rust it came from; RUSTC can be set too.
+RELEASE_RUST = $(shell sed -n 's/^channel = "\(.*\)"/\1/p' Rust/RoamRunDevice/rust-toolchain.toml)
+RELEASE_CARGO = rustup run --install $(RELEASE_RUST) cargo
+release-lib:
+	$(MAKE) device-lib CARGO="$(RELEASE_CARGO)"
+	@want=$$(rustup run --install $(RELEASE_RUST) rustc -vV | sed -n 's/^commit-hash: //p'); \
+	built=$$(strings -a .build/device/release/libroamrun_device.a | grep -oE 'rustc/[0-9a-f]{40}' | cut -d/ -f2 | sort -u); \
+	[ -n "$$want" ] && [ "$$built" = "$$want" ] || { \
+		echo "the device library isn't built by Rust $(RELEASE_RUST) alone (wanted $$want, found: $$built)"; exit 1; }
 # The tag must name the commit the dmg is built from (AGENTS.md), so it needs git to say which.
 release-dmg:
 	@git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { \
@@ -161,7 +171,8 @@ release-dmg:
 	if [ -n "$$t" ] && [ "$$t" != "$$(git rev-parse HEAD)" ]; then \
 		echo "tag v$(VERSION) is on $$t, not on HEAD — check out that commit or bump the version"; exit 1; fi
 	rm -f $(DMG) $(PENDING_DMG)
-	$(MAKE) dmg DMG="$(PENDING_DMG)" SIGN_ID="$(RELEASE_SIGN_ID)" NOTARY_PROFILE="$(RELEASE_NOTARY_PROFILE)"
+	$(MAKE) release-lib
+	$(MAKE) dmg CARGO="$(RELEASE_CARGO)" DMG="$(PENDING_DMG)" SIGN_ID="$(RELEASE_SIGN_ID)" NOTARY_PROFILE="$(RELEASE_NOTARY_PROFILE)"
 	xcrun stapler validate $(BUNDLE)
 	xcrun stapler validate $(PENDING_DMG)
 	spctl -a -vv -t exec $(BUNDLE) 2>&1 | grep -q "source=Notarized Developer ID"

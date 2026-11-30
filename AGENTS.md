@@ -102,7 +102,8 @@ AND category == "input"'`. Text that arrives short with a line here was dropped 
    Then the dmg: `make release-dmg` → `RoamRun-<version>.dmg`, Developer ID
    signed, notarized and stapled — it fails otherwise (it checks `stapler validate`
    and `spctl`). It needs the Developer ID Application identity in the keychain,
-   the notary profile from `xcrun notarytool store-credentials roamrun-notary`, and rustup.
+   the notary profile from `xcrun notarytool store-credentials roamrun-notary`, and rustup:
+   it builds with the Rust `rust-toolchain.toml` names, whichever cargo is first in PATH, and stops if another was used.
    It fetches idevice from the fork at the commit `Cargo.toml` pins: that commit carries a tag
    there (`roamrun-<version>`) — tag a new pin before releasing, or the build stops when its branch goes.
    Plain `make dmg` is the ad-hoc developer build, never a release.
