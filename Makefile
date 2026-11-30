@@ -79,8 +79,11 @@ test: device-lib
 
 # Device control: RoamRun's own Rust library over idevice (pinned in its Cargo.toml and
 # Cargo.lock), for macOS. Needs Rust 1.88+: with rustup, the one rust-toolchain.toml there
-# names is fetched and used. CARGO= picks another cargo.
-CARGO ?= cargo
+# names is fetched and used, whichever cargo is first in PATH (Homebrew's doesn't read that file);
+# without, that cargo. CARGO= picks another.
+RUST = $(shell sed -n 's/^channel = "\(.*\)"/\1/p' Rust/RoamRunDevice/rust-toolchain.toml)
+RUSTUP_CARGO = rustup run --install $(RUST) cargo
+CARGO ?= $(if $(shell command -v rustup),$(RUSTUP_CARGO),cargo)
 device-lib:
 	# The C objects idevice's crypto brings get the app's deployment target; setting
 	# MACOSX_DEPLOYMENT_TARGET instead also reaches the proc-macro dylibs, which then don't load.
@@ -151,16 +154,14 @@ RELEASE_SIGN_ID ?= Developer ID Application
 RELEASE_NOTARY_PROFILE ?= roamrun-notary
 # Built under a -pending name; the release name appears only once every check passed.
 PENDING_DMG = $(APP_NAME)-$(VERSION)-pending.dmg
-# The Rust that rust-toolchain.toml names, as in CI. Asked of rustup: another cargo first in PATH
-# (Homebrew's) doesn't read that file. What was built says which Rust it came from; RUSTC can be set too.
-RELEASE_RUST = $(shell sed -n 's/^channel = "\(.*\)"/\1/p' Rust/RoamRunDevice/rust-toolchain.toml)
-RELEASE_CARGO = rustup run --install $(RELEASE_RUST) cargo
+# A release's is that Rust, as in CI, and nothing else: what was built says which it came from
+# (RUSTC can be set to another).
 release-lib:
-	$(MAKE) device-lib CARGO="$(RELEASE_CARGO)"
-	@want=$$(rustup run --install $(RELEASE_RUST) rustc -vV | sed -n 's/^commit-hash: //p'); \
+	$(MAKE) device-lib CARGO="$(RUSTUP_CARGO)"
+	@want=$$(rustup run --install $(RUST) rustc -vV | sed -n 's/^commit-hash: //p'); \
 	built=$$(strings -a .build/device/release/libroamrun_device.a | grep -oE 'rustc/[0-9a-f]{40}' | cut -d/ -f2 | sort -u); \
 	[ -n "$$want" ] && [ "$$built" = "$$want" ] || { \
-		echo "the device library isn't built by Rust $(RELEASE_RUST) alone (wanted $$want, found: $$built)"; exit 1; }
+		echo "the device library isn't built by Rust $(RUST) alone (wanted $$want, found: $$built)"; exit 1; }
 # The tag must name the commit the dmg is built from (AGENTS.md), so it needs git to say which.
 release-dmg:
 	@git rev-parse --is-inside-work-tree >/dev/null 2>&1 || { \
@@ -172,7 +173,7 @@ release-dmg:
 		echo "tag v$(VERSION) is on $$t, not on HEAD — check out that commit or bump the version"; exit 1; fi
 	rm -f $(DMG) $(PENDING_DMG)
 	$(MAKE) release-lib
-	$(MAKE) dmg CARGO="$(RELEASE_CARGO)" DMG="$(PENDING_DMG)" SIGN_ID="$(RELEASE_SIGN_ID)" NOTARY_PROFILE="$(RELEASE_NOTARY_PROFILE)"
+	$(MAKE) dmg CARGO="$(RUSTUP_CARGO)" DMG="$(PENDING_DMG)" SIGN_ID="$(RELEASE_SIGN_ID)" NOTARY_PROFILE="$(RELEASE_NOTARY_PROFILE)"
 	xcrun stapler validate $(BUNDLE)
 	xcrun stapler validate $(PENDING_DMG)
 	spctl -a -vv -t exec $(BUNDLE) 2>&1 | grep -q "source=Notarized Developer ID"
