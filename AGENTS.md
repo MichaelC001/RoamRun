@@ -90,47 +90,51 @@ AND category == "input"'`. Text that arrives short with a line here was dropped 
 
 ## Branches
 
-`main` holds what is released, `dev` the next version. Code reaches `main` by a release only. Both
+`main` holds what is released, `dev` the next version. What ships reaches `main` by a release only. Both
 take changes by pull request only, whoever pushes (rulesets on GitHub: no direct push, no force push, no deletion).
 
 | What | Cut from | Pull request into | `gh pr merge <number>` |
 |---|---|---|---|
 | a feature, a fix, their documents | `dev` | `dev` | `--squash` |
 | a release, `release/<version>` | `dev` | `main` | `--merge` |
-| a patch release, without what `dev` holds | `main` | `main` | `--merge` |
-| a fix an open release needs | that release | that release | `--squash` |
-| a document about what is released, or what can't wait and ships nothing (an advisory looked into) | `main` | `main` | `--merge` |
+| a patch release, without what `dev` holds (a fix `dev` already has: `git cherry-pick -x`) | `main` | `main` | `--merge` |
+| a fix or a document an open release needs | that release | that release | `--squash` |
+| a document about what is released | `main` | `main` | `--merge` |
+| what can't wait and ships nothing: an advisory looked into, these rules, CI, the release's `make` targets | `main` | `main` | `--merge` |
 | `main` coming back | | `dev`, and any open release | `--merge` |
 
-- The default branch is `main`: say `gh pr create --base …`. A pull request from outside that comes to `main` gets its base changed to `dev`.
-  Merge once CI has passed: no check is required (CI skips documents alone, whose pull requests would wait forever).
-- Whatever goes into `main` comes back right after (`gh pr create --base dev --head main`), always with a merge commit.
-  Squashed, the branch doesn't hold `main`'s commits, and a later release can conflict. No ruleset requires it: `dev`'s takes
-  features' squashes, and `release/*` has none.
-- If it conflicts: a branch cut from the one it goes into, `main` merged there, and that merged with a merge commit.
-  After a patch release an open release always conflicts in `Info.plist`: keep its version, and set its `CFBundleVersion`
-  one above `main`'s (both may hold the same number, and git says nothing of that).
-- A feature not ready to ship doesn't go into `dev`. Reverting it on the release branch reverts it on `dev` too once `main`
-  comes back: there, revert the revert. If `dev` has built on it meanwhile, look closely: that merge may conflict, or go through and break it.
-- No "Closes #…": in a description it does nothing (GitHub heeds it for the default branch only), and in a commit message it
-  closes the issue when the release goes into `main`, before it is out. Close it by hand once it is.
-- A build of `dev` says the last release's version: go by the commit. The weekly CI run is of `main` alone; an advisory it finds
-  fails pull requests into `dev` too, until it is looked into on `main` and `main` has come back.
+- The default branch is `main`: say `gh pr create --base …`. A pull request from outside that belongs on `dev` gets its base
+  changed, then closed and reopened (CI ran against `main`).
+- Wait for CI, then merge: GitHub doesn't hold a merge back. Documents alone get no CI.
+- Whatever goes into `main` comes back right after (`gh pr create --base dev --head main`), with a merge commit. Squashed, the
+  branch doesn't hold `main`'s commits, and a later release can conflict; GitHub won't stop a squash there.
+- If it conflicts, cut a branch from `dev` (or the release), merge `origin/main` into it, resolve, and make that branch the pull
+  request, `--merge` too. After a patch release an open release always conflicts in `Info.plist`: keep its version, and set its
+  `CFBundleVersion` one above `main`'s (both may hold the same number, and git says nothing of that).
+- Two open releases go into `main` in the order of their versions. Between a release's merge and its tag, no other is made.
+- A feature not ready to ship doesn't go into `dev`. If it is reverted on a release, `main` coming back removes it from `dev`:
+  revert that revert there. If `dev` has built on it, look closely: that merge may conflict, or go through and break it.
+- A release given up: what was fixed on it goes into `dev` first.
+- No "Closes #…", in a description or a commit message: into `dev` a description's does nothing (GitHub heeds the default
+  branch's only), and the others close the issue when `main` has them, before the release is out. Close it by hand once it is.
+- A build of `dev` says the last release's version: go by the commit.
+- An advisory fails every pull request CI runs on. One that needs a crate's newer version goes into `dev`, or into a patch
+  release if it reaches users.
 
-Played in throwaway repositories with git alone (2026-11-30). No release has been made this way yet.
+No release has been made this way yet.
 
 ## Releasing
 
-0. `git fetch && git merge-base --is-ancestor origin/main origin/dev && echo ok` (no "ok": `main` hasn't come back into `dev`; do that first).
-   `git switch --no-track -c release/<version> origin/dev`, or `origin/main` for a patch release (see Branches). Bump
-   `CFBundleShortVersionString` (shown by `roamrun --version`) and `CFBundleVersion` (one above `main`'s) in `Info.plist` there, push
-   it, and open its pull request into `main` as a draft: CI runs on it. Run docs/release-checklist.md on real devices with a build of
-   it, all but what the checklist says comes after. What changes on the branch later is checked again.
-1. `make release-ready`, on the branch: it says what is missing, `main` not being in it among others. Then merge it with a
-   merge commit. The release is that commit on `main`: wait for CI on it too, and see that its tree is the one checked (`git fetch &&
-   git diff <it>^2 <it>` prints nothing). Then `main` comes back into `dev`.
-   A fault found from here until the tag: cut `release/<version>` again, from `main`, with the fix and
-   `CFBundleVersion` one higher, and start from its pull request in 0.
+0. For a release from `dev`: `git fetch && git merge-base --is-ancestor origin/main origin/dev && echo ok` (no "ok": `main` hasn't
+   come back into `dev`; do that first), then `git switch --no-track -C release/<version> origin/dev`. For a patch release,
+   `origin/main`. Bump `CFBundleShortVersionString` (shown by `roamrun --version`) and `CFBundleVersion` (one above `main`'s) in
+   `Info.plist` there, push it (`git push -u origin HEAD`), and open its pull request into `main` as a draft: CI runs on it.
+   Run docs/release-checklist.md on real devices with a build of it, all but what the checklist says comes after. After a
+   change on the branch, run again the items it touches.
+1. `make release-ready`, on the branch: it says what is missing, or prints the merge. The release is that merge's commit on
+   `main`: wait for CI on it too. Then `main` comes back into `dev` and any open release.
+   A fault found from here until the tag (Apple's notary being down isn't one: run step 2 again later): step 0 again, `release/<version>`
+   cut from `main`, with the fix, `CFBundleVersion` one higher and the items the fix touches. After the tag: a patch release.
 2. In a fresh clone of that commit on `main` (a working copy can hold uncommitted changes), first
    `make roamrunctl-archives` → `roamrunctl-dist/`: roamrunctl's archives as CI built them from
    that same commit (it stops if no CI run of a push to `main` has passed for it), and their checksums.
@@ -166,7 +170,7 @@ Played in throwaway repositories with git alone (2026-11-30). No release has bee
    - `mh-mobile/bitrise-step-roamrun`: `roamrunctl_version`'s default in `step.yml` and its fallback
      in `step.sh`, its README's table and its `git::…@<tag>` examples; its CI; a tag `1.<n>.0` and a
      Release. It has no moving tag: users name the tag.
-   - Then RoamRun's own docs, in one pull request to `main` (and `main` into `dev` after it): `docs/bitrise.md` and `.ja.md` name the
+   - Then RoamRun's own docs, in one pull request to `main` (which then comes back): `docs/bitrise.md` and `.ja.md` name the
      Step's new tag, and `docs/ci.md` and `.ja.md` the action's new default roamrunctl.
 
 ## Rules
