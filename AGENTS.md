@@ -96,32 +96,39 @@ request only, whoever pushes (rulesets on GitHub: no direct push, no force push,
 | Pull request | Merged with |
 |---|---|
 | a feature or a fix → `dev` (`gh pr create --base dev`: the default branch is `main`) | `gh pr merge --squash` |
+| a fix found while checking a release → `release/<version>` | `gh pr merge --squash` |
 | `release/<version>` → `main` | `gh pr merge --merge` |
 | a fix that can't wait, or a document about what is already released → `main` | `gh pr merge --merge` |
-| `main` → `dev` | `gh pr merge --merge` |
+| `main` → `dev`, `main` → `release/<version>` | `gh pr merge --merge` |
 
-- `release/<version>` is cut from `dev`. Only the version and fixes found while checking it go there,
-  by pull request, squashed; `dev` takes the next version's changes meanwhile. A feature not ready to ship doesn't go
-  into `dev`: reverted on the release branch, it leaves `dev` too when `main` comes back, until that revert is reverted there.
-- Whatever goes into `main` goes into `dev` right after. Squashed, it conflicts at a later release
-  (`dev` doesn't hold `main`'s commits). When it conflicts, resolve it on a branch from `dev` that merges `main` in, not on `main`.
-  GitHub's ruleset can't tell this pull request from a feature's, so the method is yours to choose.
-- If `main` gets a change while a release branch is open, merge `main` into it before its pull request goes in,
-  and check again what that touches: else what is released isn't what was checked.
+- `release/<version>` is cut from `dev`; `dev` takes the next version's changes meanwhile. A release that can't
+  wait for what is on `dev` (a fix of the released version) is cut from `main`: cut from `dev`, it would ship that too.
+- A feature not ready to ship doesn't go into `dev`. Reverted on the release branch, it leaves `dev` too when
+  `main` comes back, until that revert is reverted there.
+- Whatever goes into `main` goes into `dev` right after, with a merge commit: squashed, `dev` doesn't hold `main`'s
+  commits, and a later release can conflict. The rulesets can't require it (`dev` takes features' squashes).
+  When it conflicts, resolve it on a branch from `dev` that merges `main` in, not on `main`, and merge that with a merge commit.
+- If `main` changes while a release branch is open, `main` goes into that too, and what it touches is checked
+  again: else what is released isn't what was checked.
+- `release/*` has no ruleset, and CI runs there only for a pull request: its own into `main`, opened early as a draft, or one into it.
+- "Closes #…" in a pull request into `dev` closes nothing: GitHub heeds it for the default branch only, and a
+  squash doesn't take the description. Close the issue by hand once the release is out.
 - No required status checks: CI doesn't run for documents alone, and their pull requests would wait forever.
-- `main`'s weekly run is CI's only one without a push. An advisory it finds fails pull requests into `dev` too:
+- CI runs weekly on `main` alone. An advisory it finds fails pull requests into `dev` too:
   look into it on `main`, then bring `main` into `dev`.
 
 ## Releasing
 
-0. Run docs/release-checklist.md on real devices.
-1. Bump `CFBundleShortVersionString` (shown by `roamrun --version`) and
-   `CFBundleVersion` (+1 each release) in `Info.plist`, on a `release/<version>` branch cut from `dev`,
-   once `git fetch && git merge-base --is-ancestor origin/main origin/dev` succeeds (else bring `main`
-   into `dev` first); open a pull request into `main`, wait for CI, check that no other pull request
-   is still open into the release branch (GitHub deletes it when merged, and points them at `main`), and
-   merge with a merge commit. The release is that commit on `main`, not the branch's own tip: wait
-   for CI on it too. Then bring `main` into `dev`.
+0. `git fetch && git merge-base --is-ancestor origin/main origin/dev` (it fails if `main` hasn't come back into
+   `dev`: do that first). Cut `release/<version>` from `origin/dev` (or from `origin/main`: see Branches). Bump
+   `CFBundleShortVersionString` (shown by `roamrun --version`) and `CFBundleVersion` (+1 each release) in `Info.plist` there, and open its
+   pull request into `main`. Run docs/release-checklist.md on real devices with a build of that branch.
+1. Once it is checked and CI has passed: `git fetch && git merge-base --is-ancestor origin/main origin/release/<version>`
+   (it fails if `main` changed since: see Branches), and no other pull request is open into the release branch
+   (`gh pr list --base release/<version>`: GitHub deletes the branch when merged, and points them at `main`). Merge with a
+   merge commit. The release is that commit on `main`, with the tree that was checked (`git diff <the branch's last commit> <it>`
+   prints nothing): wait for CI on it too. Then bring `main` into `dev`.
+   A fault found after this, before the tag, is a fix that can't wait: into `main`, and the release is then that commit.
 2. In a fresh clone of that commit on `main` (a working copy can hold uncommitted changes), first
    `make roamrunctl-archives` → `roamrunctl-dist/`: roamrunctl's archives as CI built them from
    that same commit (it stops if no CI run of a push to `main` has passed for it), and their checksums.

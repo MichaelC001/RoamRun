@@ -2,9 +2,9 @@
 
 Unit tests and CI cover parsing, rules, relays on localhost and the status file.
 The bridge itself only proves itself with a real device on another network, so
-run this before tagging a release. Use a build of the release commit (a fresh
-clone), quit any installed RoamRun first, and keep the device unlocked with its
-screen on.
+run this before a release. Use a build of the release branch, before it goes into
+`main` (a fresh clone; what needs the released dmg or archives comes after), quit any
+installed RoamRun first, and keep the device unlocked with its screen on.
 
 ## What to run
 
