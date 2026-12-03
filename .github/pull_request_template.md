@@ -1,4 +1,4 @@
-<!-- Base branch: `dev` for code and its docs; `main` only for docs about what is released. See CONTRIBUTING.md. -->
+<!-- Base branch: `dev`, unless CONTRIBUTING.md says `main` (documents about what is released, CI). -->
 
 What it changes and why:
 
